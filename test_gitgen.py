@@ -34,6 +34,9 @@ class CLITest(unittest.TestCase):
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(folder.name)
         self.git("init", "-q")
+        dotenv = patch.object(main, "DOTENV", Path(folder.name) / ".env")
+        dotenv.start()
+        self.addCleanup(dotenv.stop)
         self.env = patch.dict(os.environ, {"AI_API_KEY": "test-only"})
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -58,6 +61,21 @@ class CLITest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("AI_API_KEY", err)
         self.open.assert_not_called()
+
+    def test_dotenv_auth_and_precedence(self):
+        Path("hello.txt").write_text("hi")
+        Path(".env").write_text('# local\nOTHER_KEY=private-extra\nAI_API_KEY="file-value"\n')
+        self.git("add", ".env")
+        for expected in ("test-only", "file-value"):
+            if expected == "file-value":
+                del os.environ["AI_API_KEY"]
+            self.open.return_value = response(DRAFT)
+            code, _, _ = self.run_cli("commit", "--no-safe-mode")
+            self.assertEqual(code, 0)
+            req = self.open.call_args.args[0]
+            self.assertEqual(req.get_header("Authorization"), "Bearer " + expected)
+            self.assertNotIn(b"private-extra", req.data)
+            self.assertNotIn(b"file-value", req.data)
 
     def test_git_context_and_redaction(self):
         Path("hello.txt").write_text("first staged value\n")

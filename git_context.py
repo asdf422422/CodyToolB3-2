@@ -67,6 +67,9 @@ def collect(rows, safe, max_files, max_lines, reason):
     # Bound the payload even when a generated file consists of one very long line.
     remaining_chars = 60_000
     for state, path in rows:
+        if Path(path).name.lower() == ".env":
+            omitted += 1
+            continue
         if (safe and SENSITIVE.search(path)) or len(files) >= max_files or line_count >= max_lines or remaining_chars <= 0:
             omitted += 1
             continue

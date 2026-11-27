@@ -4,6 +4,7 @@ import argparse
 import http.client
 import json
 import os
+from pathlib import Path
 import sys
 import unicodedata
 from urllib.error import HTTPError, URLError
@@ -13,11 +14,29 @@ from git_context import DraftError, changes, collect, mask
 
 
 ENDPOINT = "https://copa.codyssey.kr/v1/chat/completions"
+DOTENV = Path(__file__).resolve().with_name(".env")
 SECTIONS = ("Why", "What", "How to Test")
 TEMPLATES = {
     "commit": {"title": "커밋 제목", "body": ["핵심 변경 사항"]},
     "pr": {"title": "PR 제목", **{s: ["항목"] for s in SECTIONS}},
 }
+
+
+def load_api_key():
+    if os.environ.get("AI_API_KEY", "").strip():
+        return
+    try:
+        settings = DOTENV.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return
+    for entry in settings.splitlines():
+        name, separator, value = entry.partition("=")
+        if separator and name.strip() == "AI_API_KEY":
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                value = value[1:-1]
+            os.environ["AI_API_KEY"] = value
+            return
 
 
 def positive(value):
@@ -165,6 +184,7 @@ def main():
         if not rows:
             print("변경 사항이 없습니다.")
             return 0
+        load_api_key()
         context, lines = collect(rows, args.safe, args.max_files, args.max_lines, args.reason)
         print(f"[Git] 변경 파일 {len(rows)}개 · 포함 {len(context['files'])}개 · diff {lines}줄",
               file=sys.stderr)
@@ -179,7 +199,7 @@ def main():
             return 0
         key = os.environ.get("AI_API_KEY", "").strip()
         if not key or key == "<virtual-key>":
-            raise DraftError("AI_API_KEY 환경변수에 발급받은 Codyssey API 키를 설정하세요.")
+            raise DraftError("main.py 옆의 .env 또는 환경변수에 AI_API_KEY를 설정하세요.")
         for calls in (1, 2):
             raw = request_text(body, key)
             try:
